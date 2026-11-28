@@ -22,7 +22,7 @@ const HEURISTIC = "DynamicProfitMaximizer" # e.g. "ExploreOnly", "RandomHeuristi
 # Match final_results_best_pomcpow.jl seed scheme:
 # train seeds = 1001.., test seeds = 2001..
 const SEED_MODE = "test" # "train", "test", or "custom"
-const SEED_INDEX = 1     # i in (i + 1000) or (i + 2000)
+const SEED_INDEX = length(ARGS) >= 2 ? parse(Int, ARGS[2]) : 2  # i in (i + 1000) or (i + 2000); figures use 2 (seed 2002)
 const CUSTOM_SEED = 42
 
 # Same POMCPOW setup as scripts/final_results_best_pomcpow.jl
@@ -273,6 +273,8 @@ gr()  # Switch back to GR for PNG generation
 
 for planning_price_model in PLANNING_PRICE_MODELS
     println("Generating belief/action timeline comparison for planning price model $(planning_price_model)…")
+    # Reseed per model so each figure is the same whether models run together or one at a time
+    Random.seed!(seed)
 
     planning_pomdp = LiPOMDP(price_model_type=planning_price_model, time_horizon=TIME_HORIZON, alpha=ALPHA)
     evaluation_pomdp = LiPOMDP(price_model_type=EVALUATION_PRICE_MODEL, time_horizon=TIME_HORIZON, alpha=ALPHA)
@@ -326,14 +328,19 @@ for planning_price_model in PLANNING_PRICE_MODELS
     )
 
 function build_plot(policy_entries, n_sites, policy_metrics)
-    layout_spec = @layout([grid(4, 4); legend_row{0.003h}])  # Small legend row height with space for bottom text
+    # 4x4 chart grid above a thin legend row. The legend sits in the middle 86% of that row
+    # (blank cells either side), so the whole legend box stays on the page while the charts
+    # use the full page width.
+    layout_spec = grid(2, 1, heights=[0.997, 0.003])
+    layout_spec[1, 1] = grid(4, 4)
+    layout_spec[2, 1] = grid(1, 3, widths=[0.07, 0.86, 0.07])
     layout_plot = plot(
         layout=layout_spec,
         size=(2800, 1600),
         dpi=300,
         margin=0Plots.mm,  # Minimal spacing between plots
         left_margin=14Plots.mm,  # Keep left margin for y-axis labels
-        right_margin=85Plots.mm,  # Increased right margin to ensure legend fits completely
+        right_margin=5Plots.mm,  # Small right margin so the charts use the page width
         top_margin=2Plots.mm,  # Reduced top margin for less space between graphs
         bottom_margin=0Plots.mm,  # No bottom margin - legend at very bottom
         plot_titlefont=font(20)  # Increased title font
@@ -385,7 +392,7 @@ function build_plot(policy_entries, n_sites, policy_metrics)
             subplot_left_margin = col == 1 ? 0Plots.mm : 5Plots.mm  # More space between columns, col 1 uses overall left margin
             subplot_right_margin = col == 4 ? 0Plots.mm : 5Plots.mm  # More space between columns
             
-            # For column 1, don't set left_margin to preserve y-axis labels
+            # Column 1 gets extra left margin so the two-line y-axis labels are not clipped
             if col == 1
                 plot!(p,
                     xlim=(0, N_STEPS + 0.5),
@@ -400,6 +407,7 @@ function build_plot(policy_entries, n_sites, policy_metrics)
                     tickfont=font(14),
                     xguidefont=font(24, :normal),  # Set x-axis font consistently for all columns
                     bottom_margin=subplot_bottom_margin,
+                    left_margin=20Plots.mm,
                     right_margin=subplot_right_margin
                 )
             else
@@ -437,7 +445,11 @@ function build_plot(policy_entries, n_sites, policy_metrics)
         end
     end
 
-    legend_plot = layout_plot[end]
+    # Subplots 17 and 19 are the blank cells either side of the legend (subplot 18)
+    for blank in (17, 19)
+        plot!(layout_plot[blank], framestyle=:none, grid=false, xticks=false, yticks=false, legend=false)
+    end
+    legend_plot = layout_plot[18]
     plot!(legend_plot,
         legend=:bottom,
         legendtitle="",  # No legend title
@@ -448,8 +460,6 @@ function build_plot(policy_entries, n_sites, policy_metrics)
         legend_column_gap=0.0001,  # Minimal spacing between columns
         legend_row_gap=0.0005,  # Minimal spacing between rows
         legend_marker_gap=0.03,  # Minimal gap between marker and text
-        left_margin=-10Plots.mm,  # Negative margin to reduce spacing
-        right_margin=-10Plots.mm,  # Negative margin to reduce spacing
         top_margin=-5Plots.mm,  # Negative margin to remove title area padding
         bottom_margin=0Plots.mm,  # No bottom margin for legend
         framestyle=:none,
